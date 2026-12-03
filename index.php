@@ -21,7 +21,7 @@ if ($selectedBatchId > 0) {
     $stmt->execute([$selectedBatchId]);
     $selectedBatch = $stmt->fetch();
     if ($selectedBatch) {
-        $rows = $service->comparisonRows($selectedBatchId);
+        $rows = $service->comparisonRows($selectedBatchId, $selectedBatchId === (int) ($batches[0]['id'] ?? 0));
         $issueCodes = array_values(array_unique(array_filter(array_map(
             static fn (array $row): ?string => $row['status'] !== 'matched' && !empty($row['drugcode']) ? (string) $row['drugcode'] : null,
             $rows

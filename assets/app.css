@@ -219,6 +219,38 @@ footer { padding-block: 18px; }
 .invc-connection-options label { display: flex; align-items: flex-start; gap: 6px; }
 .invc-connection-options input { margin: 2px 0 0; accent-color: var(--green); }
 
+.settings-page .exclusion-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 10px;
+}
+.settings-page .exclusion-fields label { min-width: 0; font-size: 11px; font-weight: 700; }
+.settings-page .exclusion-fields input {
+    display: block;
+    width: 100%;
+    min-height: 34px;
+    margin-top: 5px;
+    padding: 6px 10px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    font: inherit;
+    font-weight: 400;
+}
+.settings-page .exclusion-fields [role="combobox"] { padding-right: 30px; }
+.settings-page .exclusion-table { max-height: 320px; border-top: 1px solid var(--line); }
+.settings-page .exclusion-table table { min-width: 540px; }
+.settings-page .exclusion-table td { padding: 7px 12px; overflow-wrap: anywhere; }
+.settings-page .exclusion-table .outline-btn { padding: 5px 9px; }
+
+@media (max-width: 780px) {
+    .settings-page .exclusion-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .settings-page .exclusion-fields .primary-small { justify-self: start; }
+}
+@media (max-width: 480px) {
+    .settings-page .exclusion-fields { grid-template-columns: minmax(0, 1fr); }
+}
+
 @media (min-width: 960px) and (max-width: 1279px) {
     .settings-page #invc-db { grid-column: 1 / -1; justify-self: center; width: min(100%, 560px); }
 }

@@ -14,6 +14,7 @@ $invcEnabled = getenv('DRUGCHECK_INVC_LIVE') === '1';
 $invcDriver = in_array('sqlsrv', PDO::getAvailableDrivers(), true);
 $draft = $service->currentDraftSummary();
 $unmapped = $service->unmappedCodes();
+$jhcisExclusions = $service->jhcisExclusions();
 $historyCount = (int) $pdo->query('SELECT COUNT(*) FROM comparison_batches')->fetchColumn();
 ?>
 <!doctype html>
@@ -30,7 +31,7 @@ $historyCount = (int) $pdo->query('SELECT COUNT(*) FROM comparison_batches')->fe
 <body>
 <header class="topbar">
     <a class="brand" href="index.php"><span class="brand-mark">Rx</span><span><strong>คลังยาตรงกันไหม</strong><small>SETTINGS · <?= e($config['app_version']) ?></small></span></a>
-    <nav><a href="index.php">กลับหน้าตรวจคลัง</a><a href="#unmapped">แมปรหัสที่เหลือ</a><a href="#project-db">ฐานโปรเจกต์</a><a href="#jhcis-db">JHCISDB</a><a href="#invc-db">INVC</a><a href="#cleanup">ล้างข้อมูล</a></nav>
+    <nav><a href="index.php">กลับหน้าตรวจคลัง</a><a href="#unmapped">แมปรหัสที่เหลือ</a><a href="#jhcis-exclusions">รหัสยกเว้น</a><a href="#project-db">ฐานโปรเจกต์</a><a href="#jhcis-db">JHCISDB</a><a href="#invc-db">INVC</a><a href="#cleanup">ล้างข้อมูล</a></nav>
 </header>
 
 <main class="settings-page">
@@ -96,7 +97,7 @@ $historyCount = (int) $pdo->query('SELECT COUNT(*) FROM comparison_batches')->fe
     </div>
 
     <section class="settings-card" id="unmapped">
-        <div class="settings-heading"><div><span class="settings-number">03</span><h2>รหัสยายังไม่แมพ</h2><p>จับคู่รหัสจาก <?= e($unmapped['source']) ?> แล้วนำไปใช้กับการเปรียบเทียบทุกครั้งถัดไป</p></div><span class="connection-badge <?= (!$unmapped['invc'] && !$unmapped['jhcis']) ? 'online' : 'warning' ?>"><?= (!$unmapped['invc'] && !$unmapped['jhcis']) ? 'แมพครบแล้ว' : number_format(count($unmapped['invc']) + count($unmapped['jhcis'])) . ' รหัสรอแมพ' ?></span></div>
+        <div class="settings-heading"><div><span class="settings-number">04</span><h2>รหัสยายังไม่แมพ</h2><p>จับคู่รหัสจาก <?= e($unmapped['source']) ?> แล้วนำไปใช้กับการเปรียบเทียบทุกครั้งถัดไป</p></div><span class="connection-badge <?= (!$unmapped['invc'] && !$unmapped['jhcis']) ? 'online' : 'warning' ?>"><?= (!$unmapped['invc'] && !$unmapped['jhcis']) ? 'ไม่มีรหัสรอแมพ' : number_format(count($unmapped['invc']) + count($unmapped['jhcis'])) . ' รหัสรอแมพ' ?></span></div>
         <?php if ($unmapped['invc'] || $unmapped['jhcis']): ?>
             <form action="actions.php" method="post" class="settings-form unmapped-form" data-unmapped-form>
                 <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="create_mapping_settings">
@@ -113,8 +114,54 @@ $historyCount = (int) $pdo->query('SELECT COUNT(*) FROM comparison_batches')->fe
         <?php endif; ?>
     </section>
 
+    <section class="settings-card" id="jhcis-exclusions">
+        <div class="settings-heading">
+            <div><span class="settings-number">05</span><h2>รหัส JHCIS ที่ยกเว้นการแมพ</h2><p>ซ่อนรหัสที่ยังไม่แมพจากรายการรอแมพและรายงานล่าสุด ข้อมูลต้นฉบับยังตรวจสอบได้จากประวัติและ CSV</p></div>
+            <span class="connection-badge"><?= number_format(count($jhcisExclusions)) ?> รหัส</span>
+        </div>
+        <?php if ($unmapped['jhcis']): ?>
+            <form action="actions.php" method="post" class="settings-form" data-jhcis-exclusion-form>
+                <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="add_jhcis_exclusion">
+                <div class="exclusion-fields">
+                    <label><span>รหัส JHCIS</span><input name="drugcode" list="exclusion-jhcis-codes" maxlength="100" required autocomplete="off" placeholder="ค้นหาชื่อหรือรหัสยา" data-unmapped-drug>
+                        <datalist id="exclusion-jhcis-codes">
+                            <?php foreach ($unmapped['jhcis'] as $row): ?>
+                                <option value="<?= e($row['code']) ?>" data-name="<?= e($row['drug_name'] ?? '') ?>"><?= e($row['drug_name'] ?? '') ?></option>
+                            <?php endforeach; ?>
+                        </datalist>
+                    </label>
+                    <label><span>ชื่อยา / รายการ</span><input name="drug_name" maxlength="255" data-unmapped-name placeholder="ระบุชื่อหากชุดข้อมูลไม่มีชื่อ"></label>
+                    <label><span>เหตุผล (ไม่บังคับ)</span><input name="reason" maxlength="255"></label>
+                    <button class="primary-small" type="submit">เพิ่มรหัสยกเว้น</button>
+                </div>
+            </form>
+        <?php else: ?>
+            <div class="unmapped-empty"><b>ไม่มีรหัส JHCIS ที่ยังไม่แมพให้เลือก</b><small>เลือกรหัสได้เมื่อมีข้อมูล JHCIS รอบปัจจุบันหรือรอบล่าสุด</small></div>
+        <?php endif; ?>
+        <?php if ($jhcisExclusions): ?>
+            <div class="table-wrap exclusion-table">
+                <table aria-label="รายการรหัส JHCIS ที่ยกเว้น"><thead><tr><th>รหัส JHCIS</th><th>ชื่อยา / รายการ</th><th>เหตุผล</th><th class="row-actions">จัดการ</th></tr></thead>
+                    <tbody>
+                    <?php foreach ($jhcisExclusions as $row): ?>
+                        <tr>
+                            <td><code><?= e($row['drugcode']) ?></code></td>
+                            <td><?= e($row['drug_name']) ?><?php if ($row['mapping_id'] !== null): ?><small>มีคู่แมปแล้วและยังแสดงในรายงาน</small><?php endif; ?></td>
+                            <td><?= e($row['reason'] !== '' ? $row['reason'] : '—') ?></td>
+                            <td class="row-actions"><form action="actions.php" method="post">
+                                <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="restore_jhcis_exclusion">
+                                <input type="hidden" name="drugcode" value="<?= e($row['drugcode']) ?>">
+                                <button class="outline-btn" type="submit" aria-label="คืนรหัส <?= e($row['drugcode']) ?>">คืนรหัส</button>
+                            </form></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
+    </section>
+
     <section class="settings-card danger-zone" id="cleanup">
-        <div class="settings-heading"><div><span class="settings-number">04</span><h2>ล้างข้อมูล</h2><p>ไม่กระทบตารางแมปรหัสยาและไฟล์ตัวอย่าง</p></div><span class="connection-badge warning">โปรดระวัง</span></div>
+        <div class="settings-heading"><div><span class="settings-number">06</span><h2>ล้างข้อมูล</h2><p>ไม่กระทบตารางแมปรหัสยา รายการยกเว้น และไฟล์ตัวอย่าง</p></div><span class="connection-badge warning">โปรดระวัง</span></div>
         <div class="cleanup-list">
             <div><div><b>ข้อมูลชั่วคราวรอบปัจจุบัน</b><small>INVC <?= number_format((int) $draft['invc_rows']) ?> แถว · JHCIS <?= number_format((int) $draft['jhcis_rows']) ?> แถว รวมถึง Preview ที่ยังไม่ยืนยัน</small></div><form action="actions.php" method="post" onsubmit="return confirm('ยืนยันการล้างข้อมูลชั่วคราวรอบปัจจุบัน?')"><input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="clear_draft"><button class="danger-button" type="submit">ล้างข้อมูลชั่วคราว</button></form></div>
             <div><div><b>ประวัติการเปรียบเทียบทั้งหมด</b><small><?= number_format($historyCount) ?> รอบ · เมื่อล้างแล้วไม่สามารถเรียกคืนจากหน้าเว็บได้</small></div><form action="actions.php" method="post"><input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="clear_history"><input class="confirm-input" name="confirm_text" placeholder="พิมพ์ ล้างประวัติ"><button class="danger-button" type="submit">ล้างประวัติ</button></form></div>

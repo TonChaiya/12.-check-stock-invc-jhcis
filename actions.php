@@ -61,6 +61,18 @@ try {
         header('Location: index.php#mappings');
         exit;
     }
+    if ($action === 'add_jhcis_exclusion') {
+        $service->addJhcisExclusion((string) ($_POST['drugcode'] ?? ''), (string) ($_POST['drug_name'] ?? ''), (string) ($_POST['reason'] ?? ''));
+        flash('success', 'เพิ่มรหัส JHCIS ในรายการยกเว้นแล้ว');
+        header('Location: settings.php#jhcis-exclusions');
+        exit;
+    }
+    if ($action === 'restore_jhcis_exclusion') {
+        $service->restoreJhcisExclusion((string) ($_POST['drugcode'] ?? ''));
+        flash('success', 'นำรหัส JHCIS ออกจากรายการยกเว้นแล้ว');
+        header('Location: settings.php#jhcis-exclusions');
+        exit;
+    }
     if ($action === 'delete_mapping') {
         $service->deleteMapping((int) ($_POST['id'] ?? 0));
         flash('success', 'ลบรายการยาออกจากตารางแมปแล้ว');
@@ -112,10 +124,12 @@ try {
     throw new RuntimeException('ไม่พบคำสั่งที่ร้องขอ');
 } catch (Throwable $e) {
     flash('error', $e->getMessage());
-    $settingsActions = ['create_mapping_settings', 'save_project_settings', 'save_jhcis_settings', 'save_invc_settings', 'clear_draft', 'clear_history'];
+    $settingsActions = ['create_mapping_settings', 'save_project_settings', 'save_jhcis_settings', 'save_invc_settings',
+        'add_jhcis_exclusion', 'restore_jhcis_exclusion', 'clear_draft', 'clear_history'];
     $settingsLocation = match ($action) {
         'create_mapping_settings' => 'settings.php#unmapped',
         'save_invc_settings' => 'settings.php#invc-db',
+        'add_jhcis_exclusion', 'restore_jhcis_exclusion' => 'settings.php#jhcis-exclusions',
         default => 'settings.php',
     };
     header('Location: ' . (in_array($action, $settingsActions, true) ? $settingsLocation : 'index.php'));

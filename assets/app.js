@@ -18,16 +18,23 @@ document.querySelectorAll('[data-table-search]').forEach((input) => {
   });
 });
 
-const unmappedForm = document.querySelector('[data-unmapped-form]');
-if (unmappedForm) {
-  const drugSelect = unmappedForm.querySelector('[data-unmapped-drug]');
-  const nameInput = unmappedForm.querySelector('[data-unmapped-name]');
+document.querySelectorAll('[data-unmapped-form], [data-jhcis-exclusion-form]').forEach((form) => {
+  const drugSelect = form.querySelector('[data-unmapped-drug]');
+  const nameInput = form.querySelector('[data-unmapped-name]');
+  const list = drugSelect?.list;
+  let suggestedName = '';
   drugSelect?.addEventListener('input', () => {
-    const option = document.querySelector(`#unmapped-jhcis-codes option[value="${CSS.escape(drugSelect.value)}"]`);
-    if (nameInput && option?.dataset.name) nameInput.value = option.dataset.name;
+    if (!nameInput) return;
+    const option = list?.querySelector(`option[value="${CSS.escape(drugSelect.value)}"]`);
+    if (option?.dataset.name) {
+      suggestedName = option.dataset.name;
+      nameInput.value = suggestedName;
+    } else if (form.hasAttribute('data-jhcis-exclusion-form') && nameInput.value === suggestedName) {
+      nameInput.value = '';
+    }
   });
-  unmappedForm.querySelectorAll('input[list]').forEach(enhanceCodeSuggestions);
-}
+  form.querySelectorAll('input[list]').forEach(enhanceCodeSuggestions);
+});
 
 function enhanceCodeSuggestions(input) {
   const list = input.list;

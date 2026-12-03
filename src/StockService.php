@@ -165,7 +165,8 @@ SELECT r.drugcode AS code, MAX(NULLIF(TRIM(r.drug_name), '')) AS drug_name,
        SUM(r.sum_qty) AS total_qty, COUNT(*) AS line_count
 FROM jhcis_draft_rows r
 LEFT JOIN drug_code_maps m ON m.drugcode = r.drugcode
-WHERE r.draft_id = ? AND m.id IS NULL
+LEFT JOIN jhcis_mapping_exclusions x ON x.drugcode = r.drugcode
+WHERE r.draft_id = ? AND m.id IS NULL AND x.drugcode IS NULL
 GROUP BY r.drugcode
 ORDER BY r.drugcode
 SQL;
@@ -190,7 +191,8 @@ FROM (
     SELECT r.drugcode AS code, SUM(r.sum_qty) AS total_qty, COUNT(*) AS line_count
     FROM jhcis_stock_rows r
     LEFT JOIN drug_code_maps m ON m.drugcode = r.drugcode
-    WHERE r.batch_id = ? AND m.id IS NULL
+    LEFT JOIN jhcis_mapping_exclusions x ON x.drugcode = r.drugcode
+    WHERE r.batch_id = ? AND m.id IS NULL AND x.drugcode IS NULL
     GROUP BY r.drugcode
 ) stock
 LEFT JOIN (
@@ -211,6 +213,77 @@ SQL;
         $jhcis->execute($useDraft ? [$sourceId] : [$sourceId, $sourceId, $sourceId]);
 
         return ['source' => $sourceLabel, 'invc' => $invc->fetchAll(), 'jhcis' => $jhcis->fetchAll()];
+    }
+
+    public function jhcisExclusions(): array
+    {
+        return $this->pdo->query(<<<'SQL'
+SELECT x.drugcode, x.drug_name, x.reason, m.id AS mapping_id
+FROM jhcis_mapping_exclusions x
+LEFT JOIN drug_code_maps m ON m.drugcode = x.drugcode
+ORDER BY x.drugcode
+SQL)->fetchAll();
+    }
+
+    public function addJhcisExclusion(string $code, string $name, string $reason): void
+    {
+        $code = $this->code($code);
+        $name = trim($name);
+        $reason = trim($reason);
+        if ($code === '' || mb_strlen($code) > 100 || mb_strlen($name) > 255 || mb_strlen($reason) > 255) {
+            throw new RuntimeException('กรุณาตรวจสอบรหัส ชื่อยา และเหตุผล');
+        }
+
+        $exists = $this->pdo->prepare('SELECT 1 FROM drug_code_maps WHERE drugcode = ?');
+        $exists->execute([$code]);
+        if ($exists->fetchColumn()) {
+            throw new RuntimeException('รหัสนี้มีคู่แมปแล้ว จึงไม่สามารถยกเว้นได้');
+        }
+        $exists = $this->pdo->prepare('SELECT 1 FROM jhcis_mapping_exclusions WHERE drugcode = ?');
+        $exists->execute([$code]);
+        if ($exists->fetchColumn()) {
+            throw new RuntimeException('รหัสนี้อยู่ในรายการยกเว้นแล้ว');
+        }
+
+        $candidate = null;
+        foreach ($this->unmappedCodes()['jhcis'] as $row) {
+            if ((string) $row['code'] === $code) {
+                $candidate = $row;
+                break;
+            }
+        }
+        if ($candidate === null) {
+            throw new RuntimeException('กรุณาเลือกรหัส JHCIS ที่ยังไม่แมพจากข้อมูลรอบปัจจุบัน');
+        }
+        $name = trim((string) ($candidate['drug_name'] ?? '')) ?: $name;
+        if ($name === '') {
+            throw new RuntimeException('ชุดข้อมูลนี้ไม่มีชื่อยา กรุณาระบุชื่อก่อนบันทึก');
+        }
+
+        try {
+            $insert = $this->pdo->prepare(<<<'SQL'
+INSERT INTO jhcis_mapping_exclusions (drugcode, drug_name, reason)
+SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM drug_code_maps WHERE drugcode = ?)
+SQL);
+            $insert->execute([$code, $name, $reason, $code]);
+        } catch (PDOException $e) {
+            if ((int) ($e->errorInfo[1] ?? 0) === 1062) {
+                throw new RuntimeException('รหัสนี้อยู่ในรายการยกเว้นแล้ว');
+            }
+            throw $e;
+        }
+        if ($insert->rowCount() === 0) {
+            throw new RuntimeException('รหัสนี้มีคู่แมปแล้ว จึงไม่สามารถยกเว้นได้');
+        }
+    }
+
+    public function restoreJhcisExclusion(string $code): void
+    {
+        $statement = $this->pdo->prepare('DELETE FROM jhcis_mapping_exclusions WHERE drugcode = ?');
+        $statement->execute([$this->code($code)]);
+        if ($statement->rowCount() === 0) {
+            throw new RuntimeException('ไม่พบรหัสนี้ในรายการยกเว้น');
+        }
     }
 
     public function loadInvcDraft(array $file): int
@@ -357,7 +430,7 @@ SQL;
         }
     }
 
-    public function comparisonRows(int $batchId): array
+    public function comparisonRows(int $batchId, bool $applyJhcisExclusions = false): array
     {
         $sql = <<<'SQL'
 WITH invc AS (
@@ -382,6 +455,9 @@ WITH invc AS (
            NULL invc_qty, j.jhcis_qty, NULL invc_lines, j.jhcis_lines, 1 unmapped
     FROM jhcis j LEFT JOIN drug_code_maps m ON m.drugcode = j.drugcode
     WHERE m.id IS NULL
+      AND (:apply_exclusions = 0 OR NOT EXISTS (
+          SELECT 1 FROM jhcis_mapping_exclusions x WHERE x.drugcode = j.drugcode
+      ))
 )
 SELECT *,
        CASE
@@ -405,7 +481,7 @@ ORDER BY CASE
          drug_name, working_code, drugcode
 SQL;
         $stmt = $this->pdo->prepare($sql);
-        $stmt->execute(['batch1' => $batchId, 'batch2' => $batchId]);
+        $stmt->execute(['batch1' => $batchId, 'batch2' => $batchId, 'apply_exclusions' => (int) $applyJhcisExclusions]);
         return $stmt->fetchAll();
     }
 
