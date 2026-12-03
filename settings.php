@@ -9,6 +9,9 @@ header('Content-Type: text/html; charset=UTF-8');
 $flash = $_SESSION['flash'] ?? null;
 unset($_SESSION['flash']);
 $jhcis = $config['jhcis_db'];
+$invc = $config['invc_db'] ?? [];
+$invcEnabled = getenv('DRUGCHECK_INVC_LIVE') === '1';
+$invcDriver = in_array('sqlsrv', PDO::getAvailableDrivers(), true);
 $draft = $service->currentDraftSummary();
 $unmapped = $service->unmappedCodes();
 $historyCount = (int) $pdo->query('SELECT COUNT(*) FROM comparison_batches')->fetchColumn();
@@ -27,13 +30,14 @@ $historyCount = (int) $pdo->query('SELECT COUNT(*) FROM comparison_batches')->fe
 <body>
 <header class="topbar">
     <a class="brand" href="index.php"><span class="brand-mark">Rx</span><span><strong>คลังยาตรงกันไหม</strong><small>SETTINGS · <?= e($config['app_version']) ?></small></span></a>
-    <nav><a href="index.php">กลับหน้าตรวจคลัง</a><a href="#unmapped">แมปรหัสที่เหลือ</a><a href="#project-db">ฐานโปรเจกต์</a><a href="#jhcis-db">JHCISDB</a><a href="#cleanup">ล้างข้อมูล</a></nav>
+    <nav><a href="index.php">กลับหน้าตรวจคลัง</a><a href="#unmapped">แมปรหัสที่เหลือ</a><a href="#project-db">ฐานโปรเจกต์</a><a href="#jhcis-db">JHCISDB</a><a href="#invc-db">INVC</a><a href="#cleanup">ล้างข้อมูล</a></nav>
 </header>
 
 <main class="settings-page">
     <div class="settings-hero"><p class="eyebrow">System settings</p><h1>ตั้งค่าการเชื่อมต่อและข้อมูล</h1><p>รหัสผ่านจัดเก็บแบบเข้ารหัสฝั่งเครื่องแม่ข่าย และจะไม่แสดงกลับมาบนหน้าเว็บ</p></div>
     <?php if ($flash && $flash['type'] !== 'error'): ?><div class="flash <?= e($flash['type']) ?>" role="status"><?= e($flash['message']) ?></div><?php endif; ?>
 
+    <div class="settings-databases">
     <section class="settings-card" id="project-db">
         <div class="settings-heading"><div><span class="settings-number">01</span><h2>ฐานข้อมูลโปรเจกต์</h2><p>ฐานที่เก็บตารางแมป รอบตรวจ และข้อมูลชั่วคราว</p></div><span class="connection-badge online">กำลังเชื่อมต่อ</span></div>
         <form action="actions.php" method="post" class="settings-form">
@@ -66,6 +70,31 @@ $historyCount = (int) $pdo->query('SELECT COUNT(*) FROM comparison_batches')->fe
         </form>
     </section>
 
+    <section class="settings-card" id="invc-db">
+        <div class="settings-heading">
+            <div><span class="settings-number">03</span><h2>ฐานข้อมูล INVC</h2><p>SQL Server · บัญชีอ่านอย่างเดียว</p></div>
+            <span class="connection-badge"><?= !$invcEnabled ? 'ยังไม่เปิดใช้' : (!$invcDriver ? 'ไม่มีไดรเวอร์' : (!empty($invc['verified']) ? 'ผ่านการทดสอบแล้ว' : 'รอทดสอบ')) ?></span>
+        </div>
+        <form action="actions.php" method="post" class="settings-form">
+            <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="save_invc_settings">
+            <div class="settings-grid">
+                <label>Host / instance<input name="host" value="<?= e($invc['host'] ?? '') ?>" placeholder="server หรือ server\instance" maxlength="318" required></label>
+                <label>Port<input name="port" type="number" min="1" max="65535" placeholder="1433" value="<?= e($invc['port'] ?? '') ?>"></label>
+                <label>Database<input name="name" maxlength="128" value="<?= e($invc['name'] ?? '') ?>" required></label>
+                <label>Username<input name="user" value="<?= e($invc['user'] ?? '') ?>" required></label>
+                <label class="span-2">Password<input name="pass" type="password" autocomplete="new-password" placeholder="เว้นว่างเพื่อใช้รหัสผ่านเดิม"></label>
+                <label>เวลาเชื่อมต่อ (วินาที)<input name="login_timeout" type="number" min="1" max="30" value="<?= e($invc['login_timeout'] ?? 5) ?>" required></label>
+                <label>เวลาอ่านข้อมูล (วินาที)<input name="query_timeout" type="number" min="1" max="60" value="<?= e($invc['query_timeout'] ?? 15) ?>" required></label>
+            </div>
+            <div class="invc-connection-options">
+                <label><input type="checkbox" name="trust_certificate" value="1" <?= !empty($invc['trust_certificate']) ? 'checked' : '' ?>> ยอมรับใบรับรองเซิร์ฟเวอร์โดยไม่ตรวจสอบ (TLS ยังเปิดอยู่)</label>
+                <label><input type="checkbox" name="verified" value="1" <?= !empty($invc['verified']) ? 'checked' : '' ?> required> ยืนยันว่า dbo.INV_MD เป็นแหล่ง INVC ที่ตรวจแล้ว, QTY_ON_HAND เป็นหน่วยเดียวกับ sum-qty ใน Excel และบัญชีมีสิทธิ์อ่านอย่างเดียว</label>
+            </div>
+            <div class="settings-footer"><small><?= !$invcEnabled ? 'ผู้ดูแลต้องเปิด DRUGCHECK_INVC_LIVE หลังยืนยันแหล่งข้อมูล' : 'ระบบเชื่อมต่อเมื่อกดทดสอบหรือดึงข้อมูลเท่านั้น' ?></small><button class="primary-small" type="submit" <?= !$invcEnabled || !$invcDriver ? 'disabled' : '' ?>>ทดสอบและบันทึก</button></div>
+        </form>
+    </section>
+    </div>
+
     <section class="settings-card" id="unmapped">
         <div class="settings-heading"><div><span class="settings-number">03</span><h2>รหัสยายังไม่แมพ</h2><p>จับคู่รหัสจาก <?= e($unmapped['source']) ?> แล้วนำไปใช้กับการเปรียบเทียบทุกครั้งถัดไป</p></div><span class="connection-badge <?= (!$unmapped['invc'] && !$unmapped['jhcis']) ? 'online' : 'warning' ?>"><?= (!$unmapped['invc'] && !$unmapped['jhcis']) ? 'แมพครบแล้ว' : number_format(count($unmapped['invc']) + count($unmapped['jhcis'])) . ' รหัสรอแมพ' ?></span></div>
         <?php if ($unmapped['invc'] || $unmapped['jhcis']): ?>
@@ -75,8 +104,8 @@ $historyCount = (int) $pdo->query('SELECT COUNT(*) FROM comparison_batches')->fe
                     <label><span>01 · working_code จาก INVC</span><input name="working_code" list="unmapped-invc-codes" required autocomplete="off" placeholder="เลือกหรือกรอกรหัส INVC"><datalist id="unmapped-invc-codes"><?php foreach ($unmapped['invc'] as $row): ?><option value="<?= e($row['code']) ?>"><?= number_format((float) $row['total_qty'], 0) ?> หน่วย</option><?php endforeach; ?></datalist></label>
                     <span class="mapping-arrow">→</span>
                     <label><span>02 · drugcode จาก JHCIS</span><input name="drugcode" list="unmapped-jhcis-codes" required autocomplete="off" placeholder="เลือกหรือกรอกรหัส JHCIS" data-unmapped-drug><datalist id="unmapped-jhcis-codes"><?php foreach ($unmapped['jhcis'] as $row): ?><option value="<?= e($row['code']) ?>" data-name="<?= e($row['drug_name'] ?? '') ?>"><?= !empty($row['drug_name']) ? e($row['drug_name']) . ' · ' : '' ?><?= number_format((float) $row['total_qty'], 0) ?> หน่วย</option><?php endforeach; ?></datalist></label>
+                    <label class="unmapped-name"><span>ชื่อยา</span><input name="drug_name" maxlength="255" required data-unmapped-name placeholder="เลือก drugcode เพื่อเติมชื่อยา หรือกรอกชื่อยาเอง"></label>
                 </div>
-                <label class="unmapped-name">ชื่อยา<input name="drug_name" maxlength="255" required data-unmapped-name placeholder="เลือก drugcode เพื่อเติมชื่อยา หรือกรอกชื่อยาเอง"></label>
                 <div class="settings-footer"><small>หาก working_code หรือ drugcode มีอยู่แล้ว ระบบจะปฏิเสธเพื่อป้องกันรายการซ้ำ</small><button class="primary-small" type="submit">บันทึกคู่รหัสนี้</button></div>
             </form>
         <?php else: ?>

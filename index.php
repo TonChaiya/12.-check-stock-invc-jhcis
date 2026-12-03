@@ -154,14 +154,17 @@ $statusLabel = [
                 <div><span>รอบตรวจใหม่</span><h2>เตรียมข้อมูลให้ครบ 2 ฝั่ง</h2></div>
                 <span class="step-pill" data-draft-state><?= $draft['ready'] ? 'พร้อมเทียบ' : 'กำลังเตรียม' ?></span>
             </div>
-            <section class="source-loader <?= $draft['invc_source_name'] ? 'loaded' : '' ?>">
-                <div class="source-title"><span class="file-index">01</span><div><b>INVC · Inventory Remain</b><small><?= $draft['invc_source_name'] ? e($draft['invc_source_name']) . ' · ' . number_format((int) $draft['invc_rows']) . ' แถว' : 'ยังไม่มีข้อมูล' ?></small></div><span class="source-state"><?= $draft['invc_source_name'] ? 'พร้อม' : 'รอข้อมูล' ?></span></div>
+            <section class="source-loader <?= $draft['invc_source_name'] ? 'loaded' : '' ?>" data-source-invc>
+                <div class="source-title"><span class="file-index">01</span><div><b>INVC · Inventory Remain</b><small data-source-detail><?= $draft['invc_source_name'] ? e($draft['invc_source_name']) . ' · ' . number_format((int) $draft['invc_rows']) . ' แถว' : 'ยังไม่มีข้อมูล' ?><?= $draft['invc_source_name'] === 'INVC SQL Server' ? ' · ' . e($draft['invc_loaded_at']) : '' ?></small></div><span class="source-state" data-source-state><?= $draft['invc_source_name'] ? 'พร้อม' : 'รอข้อมูล' ?></span></div>
+                <div class="invc-source-actions">
                 <form class="source-form" action="actions.php" method="post" enctype="multipart/form-data">
                     <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="load_invc_draft">
                     <label class="mini-file"><span data-file-name>เลือกไฟล์ Excel จาก INVC</span><input type="file" name="invc_file" accept=".xlsx,.xls" required data-file-input></label>
                     <button class="source-button" type="submit">นำเข้า Excel</button>
                 </form>
-                <div class="template-download"><a href="downloads/INVC_Inventory_Remain_template.xlsx" download>ดาวน์โหลดตัวอย่าง INVC</a></div>
+                    <button class="source-button database" type="button" data-fetch-invc>ดึงจาก INVC</button>
+                </div>
+                <div class="template-download"><a href="downloads/INVC_Inventory_Remain_template.xlsx" download>ดาวน์โหลดตัวอย่าง INVC</a><a href="settings.php#invc-db">ตั้งค่าการเชื่อมต่อ INVC</a></div>
             </section>
             <section class="source-loader <?= $draft['jhcis_source_name'] ? 'loaded' : '' ?>" data-source-jhcis>
                 <div class="source-title"><span class="file-index">02</span><div><b>JHCIS · คงคลังยา</b><small data-source-detail><?= $draft['jhcis_source_name'] ? e($draft['jhcis_source_name']) . ' · ' . number_format((int) $draft['jhcis_rows']) . ' แถว' : 'นำเข้า Excel หรือดึงจาก JHCISDB' ?></small></div><span class="source-state" data-source-state><?= $draft['jhcis_source_name'] ? 'พร้อม' : 'รอข้อมูล' ?></span></div>
@@ -268,6 +271,23 @@ $statusLabel = [
             <div class="table-wrap preview-table"><table><thead><tr><th>ประเภท</th><th>drugcode</th><th>ชื่อยา</th><th>ล็อต / วันหมดอายุ</th><th class="number">qty1</th><th class="number">packing</th><th class="number">sum-qty</th><th>สถานะ</th></tr></thead><tbody data-preview-rows></tbody></table></div>
             <p class="preview-note" data-preview-note></p>
             <div class="dialog-actions"><button type="button" class="outline-btn" data-close-preview>ยกเลิก</button><button type="button" class="primary-small" data-use-preview>ใช้ข้อมูลชุดนี้สำหรับเทียบคงคลัง</button></div>
+        </div>
+    </div>
+</dialog>
+
+<dialog class="preview-dialog" id="invc-preview-dialog" aria-labelledby="invc-preview-title">
+    <div class="preview-shell">
+        <div class="preview-topbar">
+            <div class="preview-title"><h2 id="invc-preview-title">ข้อมูลคงคลัง INVC</h2><small data-invc-preview-meta></small></div>
+            <form method="dialog"><button class="dialog-close" aria-label="ปิด">×</button></form>
+        </div>
+        <p class="preview-note" data-invc-preview-status role="status"></p>
+        <div class="table-wrap preview-table invc-preview-table" data-invc-preview-table hidden>
+            <table><thead><tr><th>WORKING_CODE</th><th>ชื่อยา</th><th class="number">จำนวนบรรจุ</th><th class="number">ขนาดบรรจุ</th><th>หน่วยขาย</th><th class="number">ยอดใช้เทียบ</th></tr></thead><tbody></tbody></table>
+        </div>
+        <div class="dialog-actions">
+            <form method="dialog"><button class="outline-btn">ยกเลิก</button></form>
+            <button type="button" class="primary-small" data-use-invc disabled>ใช้ข้อมูลชุดนี้สำหรับเทียบคงคลัง</button>
         </div>
     </div>
 </dialog>

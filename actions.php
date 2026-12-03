@@ -85,6 +85,15 @@ try {
         header('Location: settings.php#jhcis-db');
         exit;
     }
+    if ($action === 'save_invc_settings') {
+        $values = InvcService::settings($_POST, $config['invc_db']);
+        $result = (new InvcService($values))->fetch();
+        $settingsStore->saveSection('invc_db', $values);
+        unset($_SESSION['invc_preview']);
+        flash('success', 'ทดสอบและบันทึก INVC สำเร็จ · ' . $result['kind'] . ' · ' . count($result['rows']) . ' แถว');
+        header('Location: settings.php#invc-db');
+        exit;
+    }
     if ($action === 'clear_draft') {
         $service->clearCurrentDraft();
         flash('success', 'ล้างข้อมูลชั่วคราวแล้ว');
@@ -103,8 +112,12 @@ try {
     throw new RuntimeException('ไม่พบคำสั่งที่ร้องขอ');
 } catch (Throwable $e) {
     flash('error', $e->getMessage());
-    $settingsActions = ['create_mapping_settings', 'save_project_settings', 'save_jhcis_settings', 'clear_draft', 'clear_history'];
-    $settingsLocation = $action === 'create_mapping_settings' ? 'settings.php#unmapped' : 'settings.php';
+    $settingsActions = ['create_mapping_settings', 'save_project_settings', 'save_jhcis_settings', 'save_invc_settings', 'clear_draft', 'clear_history'];
+    $settingsLocation = match ($action) {
+        'create_mapping_settings' => 'settings.php#unmapped',
+        'save_invc_settings' => 'settings.php#invc-db',
+        default => 'settings.php',
+    };
     header('Location: ' . (in_array($action, $settingsActions, true) ? $settingsLocation : 'index.php'));
     exit;
 }

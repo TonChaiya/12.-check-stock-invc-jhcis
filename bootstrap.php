@@ -12,6 +12,7 @@ require __DIR__ . '/src/Database.php';
 require __DIR__ . '/src/ExcelImporter.php';
 require __DIR__ . '/src/StockService.php';
 require __DIR__ . '/src/JhcisService.php';
+require __DIR__ . '/src/InvcService.php';
 
 $baseConfig = require __DIR__ . '/config.php';
 $settingsStore = new SettingsStore(__DIR__ . '/storage');
@@ -26,6 +27,7 @@ $database = new Database($config);
 $pdo = $database->ensureSchema();
 $service = new StockService($pdo, new ExcelImporter());
 $jhcisService = new JhcisService($pdo, $config['jhcis_db']);
+$invcService = new InvcService($config['invc_db']);
 $service->seedMappingsIfEmpty(__DIR__ . '/code-map/drugs_code_map.xlsx');
 
 function e(mixed $value): string

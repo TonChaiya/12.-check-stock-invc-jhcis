@@ -26,6 +26,127 @@ if (unmappedForm) {
     const option = document.querySelector(`#unmapped-jhcis-codes option[value="${CSS.escape(drugSelect.value)}"]`);
     if (nameInput && option?.dataset.name) nameInput.value = option.dataset.name;
   });
+  unmappedForm.querySelectorAll('input[list]').forEach(enhanceCodeSuggestions);
+}
+
+function enhanceCodeSuggestions(input) {
+  const list = input.list;
+  if (!list?.options.length || typeof HTMLElement.prototype.showPopover !== 'function') return;
+
+  const menu = document.createElement('div');
+  menu.id = `${list.id}-suggestions`;
+  menu.className = 'code-suggestions';
+  menu.popover = 'manual';
+  menu.setAttribute('role', 'listbox');
+  menu.setAttribute('aria-label', 'รหัสยาที่แนะนำ');
+  input.after(menu);
+
+  input.removeAttribute('list');
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-autocomplete', 'list');
+  input.setAttribute('aria-controls', menu.id);
+  input.setAttribute('aria-expanded', 'false');
+
+  const normalize = (value) => value.trim().toLocaleLowerCase('th');
+  const options = Array.from(list.options, (option) => ({
+    code: option.value,
+    detail: option.label,
+    search: normalize(`${option.value} ${option.label} ${option.dataset.name || ''}`),
+  }));
+  let matches = [];
+  let active = -1;
+  const isOpen = () => menu.matches(':popover-open');
+
+  function position() {
+    if (!isOpen()) return;
+    const field = input.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const top = (viewport?.offsetTop ?? 0) + 8;
+    const bottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) - 8;
+    const below = bottom - field.bottom - 5;
+    const above = field.top - top - 5;
+    const opensAbove = below < Math.min(180, menu.scrollHeight + 2) && above > below;
+    menu.style.left = `${field.left}px`;
+    menu.style.width = `${field.width}px`;
+    menu.style.maxHeight = `${Math.max(0, Math.min(252, opensAbove ? above : below))}px`;
+    menu.style.top = `${opensAbove ? field.top - 5 - menu.offsetHeight : field.bottom + 5}px`;
+  }
+
+  function close() {
+    if (isOpen()) menu.hidePopover();
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+    active = -1;
+  }
+
+  function show(query) {
+    const terms = normalize(query).split(/\s+/);
+    matches = options.filter((option) => terms.every((term) => option.search.includes(term)));
+    active = -1;
+    input.removeAttribute('aria-activedescendant');
+    if (!matches.length) { close(); return; }
+
+    menu.replaceChildren(...matches.map((option, index) => {
+      const item = document.createElement('div');
+      item.id = `${menu.id}-${index}`;
+      item.setAttribute('role', 'option');
+      item.setAttribute('aria-selected', 'false');
+      item.dataset.index = index;
+      const code = document.createElement('strong');
+      code.textContent = option.code;
+      const detail = document.createElement('small');
+      detail.textContent = option.detail;
+      item.append(code, detail);
+      return item;
+    }));
+    if (!isOpen()) menu.showPopover();
+    menu.scrollTop = 0;
+    input.setAttribute('aria-expanded', 'true');
+    position();
+  }
+
+  function choose(index) {
+    input.value = matches[index].code;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    close();
+  }
+
+  input.addEventListener('click', () => { if (!isOpen()) show(''); });
+  input.addEventListener('input', (event) => { if (event.isTrusted) show(input.value); });
+  input.addEventListener('blur', close);
+  menu.addEventListener('mousedown', (event) => {
+    if (event.target.closest('[role="option"]')) event.preventDefault();
+  });
+  menu.addEventListener('click', (event) => {
+    const item = event.target.closest('[role="option"]');
+    if (item) choose(Number(item.dataset.index));
+  });
+  input.addEventListener('keydown', (event) => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape' && isOpen()) {
+      event.preventDefault();
+      close();
+    } else if (event.key === 'Enter' && isOpen() && active !== -1) {
+      event.preventDefault();
+      choose(active);
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (!isOpen()) show('');
+      if (!isOpen()) return;
+      event.preventDefault();
+      menu.children[active]?.setAttribute('aria-selected', 'false');
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      active = active === -1 ? (step === 1 ? 0 : matches.length - 1)
+        : (active + step + matches.length) % matches.length;
+      const item = menu.children[active];
+      item.setAttribute('aria-selected', 'true');
+      input.setAttribute('aria-activedescendant', item.id);
+      item.scrollIntoView({ block: 'nearest' });
+    }
+  });
+  window.addEventListener('scroll', position, { passive: true });
+  window.addEventListener('resize', position);
+  window.visualViewport?.addEventListener('resize', position);
 }
 
 const settingsAlert = document.querySelector('[data-settings-alert]');
@@ -80,6 +201,95 @@ if (mappingDialog) {
 }
 
 const stockLoader = document.querySelector('[data-stock-loader]');
+const invcPreview = document.getElementById('invc-preview-dialog');
+if (stockLoader && invcPreview) {
+  const trigger = stockLoader.querySelector('[data-fetch-invc]');
+  const confirm = invcPreview.querySelector('[data-use-invc]');
+  const status = invcPreview.querySelector('[data-invc-preview-status]');
+  const meta = invcPreview.querySelector('[data-invc-preview-meta]');
+  const table = invcPreview.querySelector('[data-invc-preview-table]');
+  const tbody = table.querySelector('tbody');
+  const formatCount = new Intl.NumberFormat('th-TH');
+  let preview;
+
+  async function requestInvc(payload) {
+    const response = await fetch('api/invc-preview.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': stockLoader.dataset.csrf },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(220000),
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result?.ok) {
+      throw new Error(result?.message || 'ไม่สามารถอ่านข้อมูล INVC ได้');
+    }
+    return result.data;
+  }
+
+  trigger.addEventListener('click', async () => {
+    trigger.disabled = true;
+    confirm.disabled = true;
+    table.hidden = true;
+    tbody.replaceChildren();
+    meta.textContent = '';
+    status.textContent = 'กำลังดึงข้อมูลจาก INVC…';
+    preview = null;
+    invcPreview.showModal();
+    try {
+      preview = await requestInvc({ action: 'preview' });
+      meta.textContent = `${preview.source} · ${formatCount.format(preview.row_count)} แถว · ${preview.fetched_at}`;
+      if (!preview.row_count) {
+        status.textContent = 'ไม่พบรายการ INVC ที่เข้าเงื่อนไข ข้อมูลชั่วคราวเดิมยังอยู่';
+        return;
+      }
+      for (const row of preview.rows) {
+        const tr = tbody.insertRow();
+        [row['working-code'], row.drug_name, row['qty-on-hand'], row.packing_missing ? '—' : row.packing,
+          row.sale_unit, row['sum-qty']].forEach((value, index) => {
+          const cell = tr.insertCell();
+          if ([2, 3, 5].includes(index)) cell.className = 'number';
+          cell.textContent = value;
+        });
+      }
+      const notes = [];
+      if (preview.row_count > preview.rows.length) notes.push(`แสดง ${preview.rows.length} แถวแรก เมื่อยืนยันจะใช้ครบทุกแถว`);
+      if (preview.packing_missing_count) notes.push(`${preview.packing_missing_count} แถวไม่มีขนาดบรรจุ ใช้ยอดหน่วยย่อยที่ดึงมาโดยตรง`);
+      status.textContent = notes.join(' · ') || 'ตรวจสอบข้อมูลก่อนยืนยัน';
+      table.hidden = false;
+      confirm.disabled = false;
+    } catch (error) {
+      status.textContent = error.name === 'TimeoutError' ? 'หมดเวลารอดึงข้อมูล INVC' : error.message;
+    } finally {
+      trigger.disabled = false;
+    }
+  });
+
+  confirm.addEventListener('click', async () => {
+    confirm.disabled = true;
+    trigger.disabled = true;
+    status.textContent = 'กำลังบันทึกข้อมูลชั่วคราว…';
+    try {
+      const result = await requestInvc({ action: 'confirm', token: preview.token });
+      const source = stockLoader.querySelector('[data-source-invc]');
+      source.classList.add('loaded');
+      source.querySelector('[data-source-detail]').textContent =
+        `${preview.source} · ${formatCount.format(result.count)} แถว · ${preview.fetched_at}`;
+      source.querySelector('[data-source-state]').textContent = 'พร้อม';
+      stockLoader.dataset.invcReady = '1';
+      if (stockLoader.querySelector('[data-source-jhcis]').classList.contains('loaded')) {
+        stockLoader.querySelector('[data-process-button]').disabled = false;
+        stockLoader.querySelector('[data-draft-state]').textContent = 'พร้อมเทียบ';
+      }
+      invcPreview.close();
+    } catch (error) {
+      status.textContent = error.message;
+      confirm.disabled = false;
+    } finally {
+      trigger.disabled = false;
+    }
+  });
+}
+
 const previewDialog = document.getElementById('jhcis-preview-dialog');
 if (stockLoader && previewDialog) {
   const csrf = stockLoader.dataset.csrf;

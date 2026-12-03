@@ -26,6 +26,7 @@ final class SettingsStore
             'host' => '127.0.0.1', 'port' => '3306', 'name' => 'jhcisdb',
             'user' => '', 'pass' => '', 'charset' => 'utf8mb4',
         ];
+        $base['invc_db'] = $saved['invc_db'] ?? [];
 
         $envMap = [
             'DRUGCHECK_DB_HOST' => 'db_host', 'DRUGCHECK_DB_PORT' => 'db_port',
@@ -50,7 +51,7 @@ final class SettingsStore
         if (!is_array($stored)) {
             return [];
         }
-        foreach (['project_db', 'jhcis_db'] as $section) {
+        foreach (['project_db', 'jhcis_db', 'invc_db'] as $section) {
             if (!empty($stored[$section]['pass'])) {
                 $stored[$section]['pass'] = $this->decrypt((string) $stored[$section]['pass']);
             }
@@ -60,12 +61,12 @@ final class SettingsStore
 
     public function saveSection(string $section, array $values): void
     {
-        if (!in_array($section, ['project_db', 'jhcis_db'], true)) {
+        if (!in_array($section, ['project_db', 'jhcis_db', 'invc_db'], true)) {
             throw new InvalidArgumentException('ไม่รู้จักหมวดการตั้งค่า');
         }
         $all = $this->load();
         $all[$section] = $values;
-        foreach (['project_db', 'jhcis_db'] as $name) {
+        foreach (['project_db', 'jhcis_db', 'invc_db'] as $name) {
             if (!empty($all[$name]['pass'])) {
                 $all[$name]['pass'] = $this->encrypt((string) $all[$name]['pass']);
             }

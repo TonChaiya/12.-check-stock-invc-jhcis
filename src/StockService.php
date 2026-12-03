@@ -216,22 +216,41 @@ SQL;
     public function loadInvcDraft(array $file): int
     {
         $rows = $this->excel->read($file['tmp_name'], ['working_code', 'QTY_ON_HAND', 'packing', 'sum-qty']);
-        $draftId = $this->currentDraftId();
+        return $this->replaceInvcDraft($rows, $file['name'], $this->currentDraftId());
+    }
+
+    public function useInvcPreview(array $preview): int
+    {
+        if (empty($preview['rows']) || empty($preview['draft']['id'])) {
+            throw new RuntimeException('ไม่พบข้อมูล INVC ที่ยืนยันได้');
+        }
+        return $this->replaceInvcDraft($preview['rows'], $preview['source'], (int) $preview['draft']['id'],
+            $preview['fetched_at'], $preview['draft']);
+    }
+
+    private function replaceInvcDraft(array $rows, string $source, int $draftId, ?string $fetchedAt = null, ?array $expectedDraft = null): int
+    {
         $this->pdo->beginTransaction();
         try {
+            $lock = $this->pdo->prepare("SELECT invc_source_name, invc_rows, invc_loaded_at FROM comparison_drafts WHERE id = ? AND status = 'draft' FOR UPDATE");
+            $lock->execute([$draftId]);
+            $current = $lock->fetch();
+            if (!$current || ($expectedDraft !== null && array_diff_assoc($current, $expectedDraft))) {
+                throw new RuntimeException('ข้อมูลชั่วคราวเปลี่ยนไปแล้ว กรุณาเปิดหน้าใหม่ก่อนนำเข้า INVC');
+            }
             $this->pdo->prepare('DELETE FROM invc_draft_rows WHERE draft_id = ?')->execute([$draftId]);
             $insert = $this->pdo->prepare('INSERT INTO invc_draft_rows (draft_id, working_code, qty_on_hand, packing, sum_qty, source_row) VALUES (?, ?, ?, ?, ?, ?)');
             $count = 0;
             foreach ($rows as $row) {
-                $code = $this->code($row['working-code'] ?? '');
+                $code = $expectedDraft !== null ? $row['working-code'] : $this->code($row['working-code'] ?? '');
                 if ($code === '') {
                     continue;
                 }
                 $insert->execute([$draftId, $code, $this->number($row['qty-on-hand']), $this->number($row['packing']), $this->number($row['sum-qty']), $row['_source_row']]);
                 $count++;
             }
-            $update = $this->pdo->prepare('UPDATE comparison_drafts SET invc_source_name = ?, invc_rows = ?, invc_loaded_at = NOW() WHERE id = ?');
-            $update->execute([$file['name'], $count, $draftId]);
+            $update = $this->pdo->prepare('UPDATE comparison_drafts SET invc_source_name = ?, invc_rows = ?, invc_loaded_at = COALESCE(?, NOW()) WHERE id = ?');
+            $update->execute([$source, $count, $fetchedAt, $draftId]);
             $this->pdo->commit();
             return $count;
         } catch (Throwable $e) {
