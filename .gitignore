@@ -1,0 +1,21 @@
+# Local database settings and encryption key
+/storage/*
+!/storage/.htaccess
+.env
+.env.*
+!.env.example
+
+# Installed dependencies
+/vendor/
+node_modules/
+
+# Local build and test workspaces
+/.codex-build/
+/.codex-test/
+/.codex-tmp/
+
+# Logs and editor or spreadsheet temporary files
+*.log
+~$*
+.DS_Store
+Thumbs.db
